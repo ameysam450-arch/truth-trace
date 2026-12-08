@@ -52,7 +52,7 @@ $("file").addEventListener("change",async e=>{
   }
   $("fileStatus").textContent=(fa?"فایل دریافت شد؛ تحلیل ادامه دارد: ":"File received; analysis continuing: ")+f.name;
   const sig=await fileSignature(f);
-  const expected={jpg:"JPEG",jpeg:"JPEG",png:"PNG",gif:"GIF",webp:"WEBP",heic:"HEIF/ISO-BMFF",heif:"HEIF/ISO-BMFF",mov:"QuickTime/ISO-BMFF",mp4:"ISO-BMFF",m4v:"ISO-BMFF",3gp:"ISO-BMFF"}[ext]||"نامشخص";
+  const expected={jpg:"JPEG",jpeg:"JPEG",png:"PNG",gif:"GIF",webp:"WEBP",heic:"HEIF/ISO-BMFF",heif:"HEIF/ISO-BMFF",mov:"QuickTime/ISO-BMFF",mp4:"ISO-BMFF",m4v:"ISO-BMFF","3gp":"ISO-BMFF"}[ext]||"نامشخص";
   const sigMatch=signatureMatches(sig,expected);
   vals.push([tr("name","نام فایل"),f.name],[tr("type","نوع فایل"),f.type||"نامشخص / MIME نامشخص"],[tr("size","حجم فایل"),(f.size/1024/1024).toFixed(2)+" MB"],[tr("hash","SHA-256"),hash|| (fa?"در این مرورگر در دسترس نیست":"Unavailable in this browser")]);
   obs.push((hash?"SHA-256 computed over selected file bytes.":"SHA-256 unavailable in this browser context."), "File size: "+f.size+" bytes", "Browser lastModified: "+new Date(f.lastModified).toISOString(), "Detected category: "+kind+"; extension: ."+ext, "Detected binary signature: "+sig);
