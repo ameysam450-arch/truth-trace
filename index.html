@@ -42,14 +42,19 @@ $("file").addEventListener("change",async e=>{
  const ext=(f.name.split(".").pop()||"").toLowerCase();
  const kind=f.type.startsWith("image/")||["heic","heif","jpg","jpeg","png","webp","gif","tif","tiff"].includes(ext)?"image":f.type.startsWith("video/")||["mov","mp4","m4v","3gp","avi","webm","mkv"].includes(ext)?"video":"unknown";
  try{
-  if(!window.crypto||!crypto.subtle)throw new Error("این مرورگر امکان محاسبه SHA-256 را در این صفحه فراهم نکرده است. صفحه را در Safari اصلی باز کن.");
-  const hash=await sha256(f);
-  $("fileStatus").textContent=(fa?"فایل دریافت شد و هش محاسبه شد: ":"File received and hash calculated: ")+f.name;
+  let hash=null;
+  try {
+   if(window.crypto&&crypto.subtle) hash=await sha256(f);
+   else obs.push("SHA-256 unavailable: Web Crypto is not exposed by this browser context; media inspection continued without a cryptographic hash.");
+  } catch(hashError) {
+   obs.push("SHA-256 could not be calculated: "+hashError.message+"; media inspection continued without a cryptographic hash.");
+  }
+  $("fileStatus").textContent=(fa?"فایل دریافت شد؛ تحلیل ادامه دارد: ":"File received; analysis continuing: ")+f.name;
   const sig=await fileSignature(f);
   const expected={jpg:"JPEG",jpeg:"JPEG",png:"PNG",gif:"GIF",webp:"WEBP",heic:"HEIF/ISO-BMFF",heif:"HEIF/ISO-BMFF",mov:"QuickTime/ISO-BMFF",mp4:"ISO-BMFF",m4v:"ISO-BMFF",3gp:"ISO-BMFF"}[ext]||"نامشخص";
   const sigMatch=signatureMatches(sig,expected);
-  vals.push([tr("name","نام فایل"),f.name],[tr("type","نوع فایل"),f.type||"نامشخص / MIME نامشخص"],[tr("size","حجم فایل"),(f.size/1024/1024).toFixed(2)+" MB"],[tr("hash","SHA-256"),hash]);
-  obs.push("SHA-256 computed over selected file bytes.", "File size: "+f.size+" bytes", "Browser lastModified: "+new Date(f.lastModified).toISOString(), "Detected category: "+kind+"; extension: ."+ext, "Detected binary signature: "+sig);
+  vals.push([tr("name","نام فایل"),f.name],[tr("type","نوع فایل"),f.type||"نامشخص / MIME نامشخص"],[tr("size","حجم فایل"),(f.size/1024/1024).toFixed(2)+" MB"],[tr("hash","SHA-256"),hash|| (fa?"در این مرورگر در دسترس نیست":"Unavailable in this browser")]);
+  obs.push((hash?"SHA-256 computed over selected file bytes.":"SHA-256 unavailable in this browser context."), "File size: "+f.size+" bytes", "Browser lastModified: "+new Date(f.lastModified).toISOString(), "Detected category: "+kind+"; extension: ."+ext, "Detected binary signature: "+sig);
   moduleData.push(["یکپارچگی فایل","SHA-256 با موفقیت از بایت‌های فایل انتخاب‌شده محاسبه شد. هش برای تطبیق همین نسخه فایل قابل استفاده است.","مقدار هش: "+hash],["شناسایی ساختار فایل","امضای باینری: "+sig+". پسوند مورد انتظار: "+expected+". "+(sigMatch===true?"با یکدیگر سازگارند.":sigMatch===false?"ناسازگاری احتمالی میان پسوند و امضای فایل مشاهده شد.":"تطبیق قطعی ممکن نبود."),"این بررسی محدود به امضای ابتدایی فایل است؛ تحلیل کامل کانتینر نیست."]); 
   if(sigMatch===false){metaFindings.push("پسوند فایل با امضای باینری ابتدایی آن سازگار به نظر نمی‌رسد. این مورد نیازمند بررسی بیشتر است و به‌تنهایی نشانه جعل نیست.");obs.push("WARNING: Extension/signature mismatch: "+ext+" vs "+sig);}
   if(kind==="image"){
