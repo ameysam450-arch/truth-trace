@@ -20,7 +20,9 @@ main{max-width:850px;margin:auto;padding:20px 15px 50px}.top{display:flex;align-
 </main>
 <script async src="https://cdn.jsdelivr.net/npm/exifr/dist/full.umd.js"></script>
 <script>
-let fa=true,lastReport="";
+let fa=true,lastReport="",analysisRunId=0;
+const MAX_FULL_BUFFER_HASH_BYTES=128*1024*1024;
+const MAX_FALLBACK_EXIF_BYTES=64*1024*1024;
 const $=id=>document.getElementById(id);
 const dict={en:{title:"Photo & video examination lab",intro:"Select the original photo or video received in iMessage. Analysis runs in this browser; the file is not uploaded to a server.",pick:"＋ Choose photo or video",privacy:"For evidence preservation, do not edit or re-save the received file. Select the original file.",report:"Analysis report",details:"Metadata & observations",warning:"Warning: Metadata alone cannot prove authenticity. Messaging apps may strip metadata or recompress media. This tool does not conclusively detect forgery or AI generation.",scopeTitle:"What does this build inspect?",scope:"SHA-256 hash, file type and size, readable JPEG EXIF fields, image dimensions, and video duration/dimensions when supported by the browser. Truly erased data cannot reliably be recovered.",copy:"Copy report",status:"Preliminary analysis",lang:"فا",hash:"SHA-256",name:"File name",type:"File type",size:"File size",modified:"Last modified (browser file record)",dimensions:"Dimensions",duration:"Duration",mime:"MIME type",none:"No readable EXIF metadata found in this basic scan.",video:"Video metadata is limited to what the browser exposes."}};
 function tr(key,faText){return fa?faText:dict.en[key]}
@@ -29,11 +31,13 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 function readBlobBuffer(blob){if(blob&&typeof blob.arrayBuffer==="function")return blob.arrayBuffer();return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error("FileReader could not read the selected file"));reader.onabort=()=>reject(new Error("File reading was cancelled"));reader.readAsArrayBuffer(blob);});}
 async function fileSignature(file){const b=new Uint8Array(await readBlobBuffer(file.slice(0,16)));const ascii=(a)=>String.fromCharCode(...a);if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)return "JPEG";if(ascii(b.slice(0,8))==="\x89PNG\r\n\x1a\n")return "PNG";if(["GIF87a","GIF89a"].includes(ascii(b.slice(0,6))))return "GIF";if(ascii(b.slice(0,4))==="RIFF"&&ascii(b.slice(8,12))==="WEBP")return "WEBP";if(ascii(b.slice(4,8))==="ftyp"){const brand=ascii(b.slice(8,12));if(brand==="qt  ")return "QuickTime/ISO-BMFF";if(/heic|heix|hevc|mif1|msf1/i.test(brand))return "HEIF/ISO-BMFF";return "ISO-BMFF ("+brand+")";}return "ناشناخته / امضای پشتیبانی‌نشده";}
 function signatureMatches(sig,expected){if(expected==="نامشخص")return null;if(expected==="HEIF/ISO-BMFF")return sig==="HEIF/ISO-BMFF";if(expected==="QuickTime/ISO-BMFF")return sig==="QuickTime/ISO-BMFF"||sig.startsWith("ISO-BMFF");if(expected==="ISO-BMFF")return sig.startsWith("ISO-BMFF")||sig==="QuickTime/ISO-BMFF";return sig===expected;}
-async function sha256(file){const buf=await readBlobBuffer(file);const h=await crypto.subtle.digest("SHA-256",buf);return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function sha256(file){if(file.size>MAX_FULL_BUFFER_HASH_BYTES)throw new Error("File exceeds the safe in-memory hashing limit ("+(MAX_FULL_BUFFER_HASH_BYTES/1024/1024)+" MiB); hash skipped to protect device memory.");const buf=await readBlobBuffer(file);const h=await crypto.subtle.digest("SHA-256",buf);return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 function read16(d,o,l=true){return l?d.getUint16(o,true):d.getUint16(o,false)}
 function read32(d,o,l=true){return d.getUint32(o,l)}
 async function jpegExif(file,details){const b=await readBlobBuffer(file),v=new DataView(b);if(v.byteLength<4||v.getUint16(0)!==0xffd8)return;let p=2;while(p+4<v.byteLength){if(v.getUint8(p)!==0xff)break;let marker=v.getUint8(p+1),len=v.getUint16(p+2);if(marker===0xe1&&p+10<v.byteLength){let s=new Uint8Array(b,p+4,6);if(String.fromCharCode(...s)==="Exif\u0000\u0000"){let t=p+10,order=String.fromCharCode(v.getUint8(t),v.getUint8(t+1)),le=order==="II";if(v.getUint16(t+2,le)!==42)return;let ifd=t+v.getUint32(t+4,le),n=v.getUint16(ifd,le),tags={0x010f:"Make",0x0110:"Model",0x0132:"DateTime",0x9003:"DateTimeOriginal",0x9004:"DateTimeDigitized",0x0131:"Software",0x0112:"Orientation"};for(let i=0;i<Math.min(n,200);i++){let q=ifd+2+i*12;if(q+12>b.byteLength)break;let tag=v.getUint16(q,le),type=v.getUint16(q+2,le),count=v.getUint32(q+4,le);if(!tags[tag])continue;let val;if(type===2){let off=count<=4?q+8:t+v.getUint32(q+8,le);if(off+count<=b.byteLength)val=new TextDecoder().decode(new Uint8Array(b,off,count)).replace(/\0/g,"").trim()}else if(type===3)val=v.getUint16(q+8,le);else if(type===4)val=v.getUint32(q+8,le);if(val!==undefined)details.push("EXIF "+tags[tag]+": "+val)}return}}p+=2+len;if(len<2)break}}
 $("file").addEventListener("change",async e=>{
+ const runId=++analysisRunId;
+ const isCurrent=()=>runId===analysisRunId;
  const f=e.target.files&&e.target.files[0]; if(!f){$("fileStatus").textContent=fa?"هیچ فایلی انتخاب نشد.":"No file was selected.";return;}
  $("fileStatus").textContent=(fa?"فایل انتخاب شد: ":"Selected file: ")+f.name+" — "+(f.size/1024/1024).toFixed(2)+" MB. "+(fa?"در حال شروع تحلیل…":"Starting analysis…");
  $("results").classList.remove("hidden"); $("metrics").innerHTML="";
@@ -52,6 +56,7 @@ $("file").addEventListener("change",async e=>{
   }
   $("fileStatus").textContent=(fa?"فایل دریافت شد؛ تحلیل ادامه دارد: ":"File received; analysis continuing: ")+f.name;
   const sig=await fileSignature(f);
+  if(!isCurrent())return;
   const expected={jpg:"JPEG",jpeg:"JPEG",png:"PNG",gif:"GIF",webp:"WEBP",heic:"HEIF/ISO-BMFF",heif:"HEIF/ISO-BMFF",mov:"QuickTime/ISO-BMFF",mp4:"ISO-BMFF",m4v:"ISO-BMFF","3gp":"ISO-BMFF"}[ext]||"نامشخص";
   const sigMatch=signatureMatches(sig,expected);
   vals.push([tr("name","نام فایل"),f.name],[tr("type","نوع فایل"),f.type||"نامشخص / MIME نامشخص"],[tr("size","حجم فایل"),(f.size/1024/1024).toFixed(2)+" MB"],[tr("hash","SHA-256"),hash|| (fa?"در این مرورگر در دسترس نیست":"Unavailable in this browser")]);
@@ -66,7 +71,7 @@ $("file").addEventListener("change",async e=>{
     try{const meta=await window.exifr.parse(f,{tiff:true,exif:true,gps:true,iptc:true,xmp:true,icc:true});if(meta&&Object.keys(meta).length){for(const [k,v] of Object.entries(meta)){if(v===undefined||v===null)continue;let value=v instanceof Date?v.toISOString():Array.isArray(v)?v.map(z=>z instanceof Date?z.toISOString():String(z)).join(", "):typeof v==="object"?JSON.stringify(v):String(v);if(value.length>700)value=value.slice(0,700)+"…";obs.push("Metadata "+k+": "+value);metaFindings.push([k,value]);}parsed=true;}}
     catch(err){obs.push("Extended metadata parser could not read this file: "+err.message);}
    } else obs.push("Extended EXIF library did not load; only basic browser inspection is available.");
-   if(!parsed){if(f.type==="image/jpeg"||ext==="jpg"||ext==="jpeg"){try{await jpegExif(f,obs);}catch(err){obs.push("JPEG EXIF parser error: "+err.message);}}}
+   if(!parsed){if(f.type==="image/jpeg"||ext==="jpg"||ext==="jpeg"){if(f.size<=MAX_FALLBACK_EXIF_BYTES){try{await jpegExif(f,obs);}catch(err){obs.push("JPEG EXIF parser error: "+err.message);}}else{obs.push("Basic JPEG EXIF fallback skipped: file exceeds the safe in-memory parsing limit (64 MiB).");}}}
    if(!parsed&& !obs.some(x=>x.startsWith("EXIF ")))obs.push("No readable metadata was found by the available parsers. This does not prove metadata was never present.");
    const software=metaFindings.filter(x=>/software|processing|history/i.test(x[0]));
    const dates=metaFindings.filter(x=>/date.?time|createdate|modifydate|datetimeoriginal/i.test(x[0]));
@@ -79,6 +84,7 @@ $("file").addEventListener("change",async e=>{
   }else{obs.push("Unknown media type. Only file-level hash and size were inspected.");moduleData.push(["ساختار رسانه","نوع رسانه توسط این نسخه شناسایی نشد؛ فقط هش و مشخصات فایل ثبت شد.","برای تحلیل ساختاری، قالب پشتیبانی‌شده لازم است."]);}
   if(kind==="image"&&!moduleData.some(x=>x[0]==="ساختار ویدئو"))moduleData.push(["ساختار تصویر","مرورگر "+(obs.some(x=>x.startsWith("Decoded image dimensions"))?"توانست تصویر را decode کند و ابعاد آن ثبت شد.":"نتوانست تصویر را decode کند؛ هش و مشخصات فایل همچنان ثبت شدند."),"این بررسی جایگزین تحلیل پیکسل‌به‌پیکسل یا تشخیص قطعی دستکاری نیست."]);
   moduleData.push(["ارزیابی شواهد",metaFindings.length||sigMatch===false?"موارد قابل توجه در گزارش ثبت شده‌اند؛ برای نتیجه‌گیری باید با نسخه‌های دیگر، منبع ارسال و شواهد مستقل مقایسه شوند.":"در این بررسی محدود، ناسازگاری قطعی شناسایی نشد.","این ابزار در حال حاضر موتور معتبر تشخیص AI یا جعل قطعی ندارد."]);
+  if(!isCurrent())return;
   $("modules").innerHTML=moduleData.map(x=>'<div class="module"><h4>'+esc(x[0])+'</h4><p>'+esc(x[1])+'</p><small>'+esc(x[2])+'</small></div>').join("");
   $("metrics").innerHTML=vals.map(([k,v])=>'<div class="metric"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div></div>').join("");
   $("details").innerHTML=obs.map(x=>'<div class="muted" style="padding:6px 0;border-bottom:1px solid #263c56">• '+esc(x)+'</div>').join("");
