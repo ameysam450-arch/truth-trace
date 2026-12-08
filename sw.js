@@ -1,4 +1,4 @@
-const CACHE_NAME = "truth-trace-v14";
+const CACHE_NAME = "truth-trace-v15";
 const CORE = ["./", "./index.html", "./manifest.json", "./icon.svg", "./forensics.js"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE)));
